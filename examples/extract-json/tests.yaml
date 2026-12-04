@@ -1,0 +1,31 @@
+name: extract-json
+prompt_file: prompt.md
+
+provider:
+  name: mock
+  responses:
+    timeout-error: |
+      {"title": "Request times out after 30s", "severity": "high", "component": "api"}
+    typo-copy: |
+      {"title": "Typo on the settings heading", "severity": "low", "component": "docs"}
+
+cases:
+  - name: timeout-error
+    vars:
+      report: "The /v1/search endpoint times out after 30 seconds when the query is long."
+    expect:
+      - is_json: true
+      - json_has:
+          severity: high
+          component: api
+      - contains: "times out"
+
+  - name: typo-copy
+    vars:
+      report: "The settings page heading says 'Settigns' instead of 'Settings'."
+    expect:
+      - is_json: true
+      - json_has:
+          severity: low
+          component: docs
+      - not_contains: "```"

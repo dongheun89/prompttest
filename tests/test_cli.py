@@ -1,0 +1,105 @@
+import json
+from pathlib import Path
+
+from prompttest.cli import main
+
+
+def test_run_examples_passes():
+    assert main(["run", "examples"]) == 0
+
+
+def test_lint_examples_passes(capsys):
+    assert main(["lint", "examples"]) == 0
+    assert "2 file(s)" in capsys.readouterr().out
+
+
+def test_run_json_reporter_examples():
+    # Capture via running pretty first to ensure examples stay green, then json to stdout
+    # is checked in a more isolated suite below.
+    assert main(["run", "examples", "--reporter", "pretty"]) == 0
+
+
+def test_init_and_run(tmp_path: Path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert main(["init"]) == 0
+    out = capsys.readouterr().out
+    assert "prompttest.yaml" in out
+    assert (tmp_path / "prompttest.yaml").is_file()
+    assert main(["run", str(tmp_path)]) == 0
+    assert main(["init"]) == 2
+    err = capsys.readouterr().err
+    assert "already exists" in err
+    assert main(["init", "--force"]) == 0
+
+
+def test_run_failure_json(tmp_path: Path, capsys):
+    suite = tmp_path / "tests.yaml"
+    suite.write_text(
+        """
+name: broken
+prompt: "x"
+provider:
+  name: mock
+  default_response: "nope"
+cases:
+  - name: should-match
+    expect:
+      - equals: yes
+""",
+        encoding="utf-8",
+    )
+    assert main(["run", str(tmp_path), "--reporter", "json"]) == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["summary"]["failed"] == 1
+    assert payload["summary"]["exit_code"] == 1
+    assert payload["results"][0]["output"] == "nope"
+
+
+def test_run_junit_contains_failure(tmp_path: Path, capsys):
+    suite = tmp_path / "tests.yaml"
+    suite.write_text(
+        """
+name: broken
+prompt: "x"
+provider:
+  name: mock
+  default_response: "nope"
+cases:
+  - name: should-match
+    expect:
+      - equals: yes
+""",
+        encoding="utf-8",
+    )
+    assert main(["run", str(tmp_path), "--reporter", "junit"]) == 1
+    xml = capsys.readouterr().out
+    assert "<failure" in xml
+    assert "should-match" in xml
+    assert "broken" in xml
+
+
+def test_lint_catches_missing_vars(tmp_path: Path, capsys):
+    (tmp_path / "prompttest.yaml").write_text(
+        """
+prompt: "Hello {{name}}"
+provider:
+  name: mock
+  default_response: "ok"
+cases:
+  - name: no-vars
+    expect:
+      - contains: ok
+""",
+        encoding="utf-8",
+    )
+    assert main(["lint", str(tmp_path)]) == 2
+    err = capsys.readouterr().err
+    assert "missing template variable: name" in err
+
+
+def test_version(capsys):
+    try:
+        main(["--version"])
+    except SystemExit as exc:
+        assert exc.code == 0
+    assert "prompttest" in capsys.readouterr().out

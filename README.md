@@ -1,0 +1,188 @@
+# prompttest
+
+**A small CLI for regression-testing LLM prompts.** Write a YAML suite, describe what a good reply looks like, and run it on every change.
+
+[![CI](https://github.com/metraflaxtech-png/prompttest/actions/workflows/ci.yml/badge.svg)](https://github.com/metraflaxtech-png/prompttest/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+
+Prompts drift. A wording change that looks harmless can break a classifier, drop a required JSON key, or make a system prompt start hedging. prompttest treats a prompt like any other unit of code: fixtures in, assertions out. A built-in **mock provider** returns canned replies so the same suite runs in CI without an API key. When you want to hit a model, point the suite at any OpenAI-compatible Chat Completions endpoint.
+
+This is intentionally small: YAML suites, a fixed set of assertions, two providers, and three reporters. It is not a hosted evaluation platform.
+
+## Install
+
+Python 3.10 or newer:
+
+```bash
+git clone https://github.com/metraflaxtech-png/prompttest.git
+cd prompttest
+pip install -e .
+```
+
+Or without cloning:
+
+```bash
+pip install git+https://github.com/metraflaxtech-png/prompttest.git
+```
+
+## Quick start
+
+```bash
+prompttest init
+prompttest run
+```
+
+That writes `prompttest.yaml` and `prompt.md`, then runs the starter suite with the mock provider.
+
+This repository also ships ready-made examples:
+
+```bash
+prompttest run examples
+prompttest lint examples
+```
+
+## Write a suite
+
+A suite is a YAML file (`prompttest.yaml`, `tests.yaml`, or `*.prompttest.yaml`) plus an optional prompt file. Placeholders use `{{variable}}` and are filled from each case's `vars`.
+
+```yaml
+name: classify
+prompt_file: prompt.md
+
+provider:
+  name: mock
+  responses:
+    login-broken: "bug"
+    dark-mode: "feature"
+
+cases:
+  - name: login-broken
+    vars:
+      message: "The login button does nothing when I click it."
+    expect:
+      - equals: "bug"
+      - one_of: ["bug", "feature", "question"]
+      - max_chars: 10
+
+  - name: dark-mode
+    vars:
+      message: "Please add a dark mode."
+    expect:
+      - equals: "feature"
+      - not_contains: "bug"
+```
+
+`prompt.md`:
+
+```markdown
+You label a short software-feedback message as one of: bug, feature, question.
+Reply with only that one label, in lowercase, and nothing else.
+
+Message: {{message}}
+```
+
+You can also put the template inline with `prompt: |` instead of `prompt_file`.
+
+### Mock responses
+
+The mock provider looks up a reply in this order:
+
+1. `response` on the case
+2. `provider.responses.<case name>`
+3. `provider.responses."*"` or `provider.default_response`
+
+If none of those is set, the case errors. That is deliberate: a silent fallback would hide a typo in the case name.
+
+### Call a real model
+
+```yaml
+provider:
+  name: openai
+  model: gpt-4o-mini
+  temperature: 0
+  # base_url: https://api.example.com/v1   # any OpenAI-compatible endpoint
+  # api_key_env: OPENAI_API_KEY            # default
+```
+
+Set `OPENAI_API_KEY` or `PROMPTTEST_API_KEY` in the environment. Override a suite's provider at the command line:
+
+```bash
+prompttest run examples --provider openai --model gpt-4o-mini
+```
+
+No third-party OpenAI SDK is required; the client uses the Python standard library.
+
+## Assertions
+
+Each item in `expect` is a mapping of assertion name to value. You can put several assertions in one item, or list them one per line.
+
+| Assertion | Passes when |
+|---|---|
+| `contains` | the string appears in the output |
+| `not_contains` | the string does not appear |
+| `contains_all` | every string in the list appears |
+| `contains_any` | at least one string in the list appears |
+| `regex` | the pattern matches (multiline) |
+| `equals` | the output equals the value, ignoring leading and trailing whitespace |
+| `equals_exact` | the output equals the value with no stripping |
+| `equals_ignore_case` | like `equals`, case-insensitive |
+| `starts_with` / `ends_with` | the output starts or ends with the value (leading/trailing whitespace allowed) |
+| `min_chars` / `max_chars` | character-length bounds |
+| `min_words` / `max_words` | whitespace-separated word-count bounds |
+| `not_empty` | `true` requires a non-empty stripped output; `false` requires empty |
+| `one_of` | the stripped output is exactly one of the listed strings |
+| `is_json` | the output (or a fenced `json` code block) is valid JSON |
+| `json_has` | the output is a JSON object and contains the given key/value pairs |
+
+## Commands
+
+```bash
+prompttest run [paths...]          # files or directories; default: current directory
+prompttest run --reporter pretty   # default
+prompttest run --reporter json
+prompttest run --reporter junit
+prompttest run -v                  # include prompt and output in the pretty report
+prompttest lint [paths...]         # validate suites without calling a model
+prompttest init [dir]              # write a starter suite
+prompttest --version
+```
+
+When you pass a directory, prompttest searches it (skipping `.git`, virtualenvs, and similar) for `prompttest.yaml`, `tests.yaml`, and `*.prompttest.yaml`.
+
+Exit codes: `0` all cases passed (skipped cases are allowed), `1` one or more assertions failed, `2` a suite failed to load or a case errored (missing variable, missing mock response, API error).
+
+`prompttest lint` also checks that every `{{variable}}` is present in each case's `vars`, and warns if a mock case has no canned response.
+
+## Use it in CI
+
+A GitHub Actions job that stays hermetic:
+
+```yaml
+- name: Run prompt tests
+  run: |
+    pip install .
+    prompttest lint examples
+    prompttest run examples --reporter junit > prompttest-junit.xml
+```
+
+This repository's [CI workflow](.github/workflows/ci.yml) runs the unit tests and the example suites on Python 3.10–3.13.
+
+## Library usage
+
+```python
+from pathlib import Path
+from prompttest.loader import load_suites
+from prompttest.runner import run_suites
+
+result = run_suites(load_suites([Path("examples")]))
+print(result.passed, result.failed, result.exit_code)
+```
+
+## Contributing
+
+Bug reports, new assertions, extra providers, and tighter docs are all welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [good first issues](https://github.com/metraflaxtech-png/prompttest/labels/good%20first%20issue). Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+[MIT](LICENSE) © 2026 Sangram More

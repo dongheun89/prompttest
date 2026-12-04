@@ -1,0 +1,32 @@
+name: classify
+prompt_file: prompt.md
+
+provider:
+  name: mock
+  responses:
+    login-broken: "bug"
+    dark-mode: "feature"
+    how-to-export: "question"
+
+cases:
+  - name: login-broken
+    vars:
+      message: "The login button does nothing when I click it."
+    expect:
+      - equals: "bug"
+      - one_of: ["bug", "feature", "question"]
+      - max_chars: 10
+
+  - name: dark-mode
+    vars:
+      message: "Please add a dark mode for the settings page."
+    expect:
+      - equals: "feature"
+      - not_contains: "bug"
+
+  - name: how-to-export
+    vars:
+      message: "How do I export my project as a ZIP file?"
+    expect:
+      - equals: "question"
+      - regex: "^question$"

@@ -1,0 +1,30 @@
+name: Bug report
+description: prompttest produced a wrong result, crashed, or rejected a valid suite
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: prompttest version
+      placeholder: "0.1.0 (or the output of prompttest --version)"
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      placeholder: "3.12"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: suite
+    attributes:
+      label: Minimal suite (if relevant)
+      description: Paste a short YAML snippet that reproduces the problem. Do not include API keys.
+      render: yaml

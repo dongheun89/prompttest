@@ -1,0 +1,108 @@
+from prompttest.assertions import run_assertions
+
+
+def _ok(name, output, value):
+    results = run_assertions(output, [{name: value}])
+    assert len(results) == 1
+    assert results[0].passed, results[0].message
+
+
+def _fail(name, output, value, match=None):
+    results = run_assertions(output, [{name: value}])
+    assert len(results) == 1
+    assert not results[0].passed
+    if match:
+        assert match in results[0].message
+
+
+def test_contains_and_not_contains():
+    _ok("contains", "hello world", "world")
+    _fail("contains", "hello", "world", match="expected 'world'")
+    _ok("not_contains", "hello", "bye")
+    _fail("not_contains", "hello", "ell")
+
+
+def test_contains_rejects_lists():
+    _fail("contains", "abc", ["a"], match="contains_all")
+
+
+def test_contains_all_and_any():
+    _ok("contains_all", "one two three", ["one", "three"])
+    _fail("contains_all", "one two", ["one", "four"], match="four")
+    _ok("contains_any", "alpha", ["z", "alp"])
+    _fail("contains_any", "alpha", ["z", "q"], match="one of")
+
+
+def test_regex_and_invalid_regex():
+    _ok("regex", "error: boom", r"error:\s+\w+")
+    _fail("regex", "ok", r"^error", match="did not match")
+    _fail("regex", "ok", "[", match="invalid regex")
+
+
+def test_equals_variants():
+    _ok("equals", "  bug\n", "bug")
+    _fail("equals", "bug", "feature")
+    _ok("equals_exact", "bug\n", "bug\n")
+    _fail("equals_exact", "bug\n", "bug")
+    _ok("equals_ignore_case", "Bug", "BUG")
+
+
+def test_starts_and_ends_with():
+    _ok("starts_with", "  hello there", "hello")
+    _ok("starts_with", "hello there", "hello")
+    _fail("starts_with", "say hello", "hello")
+    _ok("ends_with", "hello there  ", "there")
+    _fail("ends_with", "there it is", "there")
+
+
+def test_length_and_word_counts():
+    _ok("min_chars", "abcd", 4)
+    _fail("min_chars", "ab", 4, match="at least 4")
+    _ok("max_chars", "ab", 2)
+    _fail("max_chars", "abcd", 2, match="at most 2")
+    _ok("min_words", "one two", 2)
+    _fail("min_words", "one", 2)
+    _ok("max_words", "one two", 2)
+    _fail("max_words", "one two three", 2)
+
+
+def test_not_empty_and_one_of():
+    _ok("not_empty", "x", True)
+    _fail("not_empty", "  ", True, match="empty")
+    _ok("not_empty", "   ", False)
+    _ok("one_of", " bug ", ["bug", "feature"])
+    _fail("one_of", "other", ["bug", "feature"], match="one of")
+
+
+def test_is_json_and_fenced_json():
+    _ok("is_json", '{"a": 1}', True)
+    _ok("is_json", "```json\n{\"a\": 1}\n```", True)
+    _fail("is_json", "not json", True, match="not valid JSON")
+    _fail("is_json", '{"a": 1}', False)
+
+
+def test_json_has():
+    _ok("json_has", '{"title": "Boom", "severity": "high"}', {"severity": "high"})
+    _fail(
+        "json_has",
+        '{"title": "Boom", "severity": "low"}',
+        {"severity": "high"},
+        match="expected 'high'",
+    )
+    _fail("json_has", '{"title": "Boom"}', {"severity": "high"}, match="missing keys")
+    _fail("json_has", "nope", {"a": 1}, match="not valid JSON")
+    _fail("json_has", "[1, 2]", {"a": 1}, match="JSON object")
+
+
+def test_unknown_assertion_and_empty_expect():
+    results = run_assertions("x", [{"nope": 1}])
+    assert not results[0].passed
+    assert "unknown assertion" in results[0].message
+    results = run_assertions("x", [])
+    assert not results[0].passed
+    assert "at least one" in results[0].message
+
+
+def test_multiple_assertions_in_one_item():
+    results = run_assertions("bug", [{"contains": "bug", "max_chars": 3}])
+    assert [item.passed for item in results] == [True, True]

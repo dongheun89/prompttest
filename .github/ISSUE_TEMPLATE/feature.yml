@@ -1,0 +1,16 @@
+name: Feature request
+description: Propose an assertion, provider, or CLI change
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What would this help you do?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Suggested shape (CLI flag, YAML field, assertion name)
+    validations:
+      required: false
