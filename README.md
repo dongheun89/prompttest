@@ -84,6 +84,24 @@ Message: {{message}}
 
 You can also put the template inline with `prompt: |` instead of `prompt_file`.
 
+### Data-driven cases
+
+When many cases share the same assertions and only differ in variables (or a mock reply), load rows from a JSONL or CSV file. Paths are relative to the suite file.
+
+```yaml
+cases:
+  - name: labels-{id}
+    from: cases.jsonl
+    expect:
+      - equals: "{{expected}}"
+```
+
+- JSONL: each line is an object. Keys become `vars`.
+- CSV: a header row is required; values are strings.
+- If a row has `name`, that name is used; otherwise the case `name` is expanded with `{row}` and column values (for example `labels-{id}`).
+- A row-level `response` works as a mock fixture, just like `response` on a YAML case.
+- Placeholders in `expect` values (`{{expected}}`) are filled from the row, plus any `vars` on the case (case `vars` win if both set a key).
+
 ### Mock responses
 
 The mock provider looks up a reply in this order:
@@ -183,6 +201,13 @@ print(result.passed, result.failed, result.exit_code)
 ## Contributing
 
 Bug reports, new assertions, extra providers, and tighter docs are all welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [good first issues](https://github.com/metraflaxtech-png/prompttest/labels/good%20first%20issue). Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Contributors
+
+Thanks to everyone who has contributed:
+
+- [@NginxL](https://github.com/NginxL) — HTML reporter
+- [@Akashsinghiiitb](https://github.com/Akashsinghiiitb) — JSONL and CSV data-driven test cases
 
 ## License
 
