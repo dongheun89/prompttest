@@ -209,6 +209,7 @@ Thanks to everyone who has contributed:
 
 - [@NginxL](https://github.com/NginxL) — HTML reporter
 - [@Akashsinghiiitb](https://github.com/Akashsinghiiitb) — JSONL and CSV data-driven test cases
+- [@s1reyash](https://github.com/s1reyash) — Markdown reporter
 
 ## License
 

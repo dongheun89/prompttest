@@ -1,6 +1,6 @@
 """Regression-test LLM prompts with YAML suites."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 from prompttest.errors import (
     InterpolateError,
