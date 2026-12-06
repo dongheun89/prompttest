@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import math
+import threading
 import time
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 from prompttest.assertions import AssertionResult, run_assertions
 from prompttest.errors import InterpolateError, ProviderError
@@ -68,13 +70,20 @@ class RunResult:
         return [item for item in self.results if item.status in {"fail", "error"}]
 
 
+class _CaseTimeoutError(Exception):
+    """Internal signal raised when a provider call exceeds the per-case timeout."""
+
+
 def run_suites(
     suites: list[Suite],
     *,
     provider_override: str | None = None,
     model_override: str | None = None,
+    timeout: float | None = None,
 ) -> RunResult:
     """Run every case in *suites* and return a structured result."""
+    if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
+        raise ValueError("timeout must be a positive number")
     results: list[CaseResult] = []
     for suite in suites:
         provider = build_provider(
@@ -83,11 +92,41 @@ def run_suites(
             model_override=model_override,
         )
         for case in suite.cases:
-            results.append(_run_case(suite, case, provider))
+            results.append(_run_case(suite, case, provider, timeout=timeout))
     return RunResult(results)
 
 
-def _run_case(suite: Suite, case, provider: Provider) -> CaseResult:
+def _complete_with_timeout(
+    provider: Provider,
+    prompt: str,
+    case: Any,
+    timeout: float,
+) -> str:
+    outcome: dict[str, Any] = {}
+
+    def _target() -> None:
+        try:
+            outcome["output"] = provider.complete(prompt, case)
+        except BaseException as exc:  # noqa: BLE001 - re-raise in caller thread
+            outcome["error"] = exc
+
+    thread = threading.Thread(target=_target, daemon=True)
+    thread.start()
+    thread.join(timeout)
+    if thread.is_alive():
+        raise _CaseTimeoutError(f"Timed out after {timeout:g}s")
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["output"]
+
+
+def _run_case(
+    suite: Suite,
+    case: Any,
+    provider: Provider,
+    *,
+    timeout: float | None = None,
+) -> CaseResult:
     started = time.perf_counter()
     path = str(suite.path)
     if case.skip:
@@ -112,7 +151,26 @@ def _run_case(suite: Suite, case, provider: Provider) -> CaseResult:
         )
 
     try:
-        output = provider.complete(prompt, case)
+        if timeout is None:
+            output = provider.complete(prompt, case)
+        else:
+            output = _complete_with_timeout(provider, prompt, case, timeout)
+    except _CaseTimeoutError as exc:
+        return CaseResult(
+            suite=suite.name,
+            case=case.name,
+            status="fail",
+            path=path,
+            prompt=prompt,
+            assertions=[
+                AssertionResult(
+                    name="timeout",
+                    passed=False,
+                    message=str(exc),
+                )
+            ],
+            duration_s=time.perf_counter() - started,
+        )
     except ProviderError as exc:
         return CaseResult(
             suite=suite.name,

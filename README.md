@@ -157,6 +157,7 @@ Each item in `expect` is a mapping of assertion name to value. You can put sever
 
 ```bash
 prompttest run [paths...]          # files or directories; default: current directory
+prompttest run --timeout 30        # fail a case if the model call exceeds 30 seconds
 prompttest run --reporter pretty   # default
 prompttest run --reporter json
 prompttest run --reporter junit
