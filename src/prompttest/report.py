@@ -54,7 +54,10 @@ def render_pretty(result: RunResult, *, stream: TextIO | None = None, verbose: b
             continue
         stream.write(f"\n{suite_name}  ({len(cases)} case{'s' if len(cases) != 1 else ''})\n")
         for item in shown:
-            stream.write(f"  {status_label[item.status]}  {item.case}\n")
+            line = f"  {status_label[item.status]}  {item.case}"
+            if item.status == "skip" and item.skip_reason:
+                line += f" — {item.skip_reason}"
+            stream.write(line + "\n")
             if item.status == "error" and item.error:
                 stream.write(f"        {item.error}\n")
             if item.status == "fail":
@@ -102,6 +105,7 @@ def render_json(result: RunResult, *, stream: TextIO | None = None) -> None:
                 "duration_s": round(item.duration_s, 6),
                 "output": item.output,
                 "error": item.error,
+                "skip_reason": item.skip_reason,
                 "assertions": [
                     {
                         "name": assertion.name,
@@ -185,7 +189,8 @@ def render_junit(result: RunResult, *, stream: TextIO | None = None) -> None:
                 )
                 error.text = item.error or "error"
             elif item.status == "skip":
-                ET.SubElement(case_el, "skipped")
+                attrs = {"message": item.skip_reason} if item.skip_reason else {}
+                ET.SubElement(case_el, "skipped", attrs)
 
     tree = ET.ElementTree(testsuites)
     ET.indent(tree, space="  ")
@@ -244,6 +249,8 @@ def render_html(result: RunResult, *, stream: TextIO | None = None) -> None:
                 f'<h3><span class="status">{status.upper()}</span> {escape(item.case)}</h3>\n'
             )
             stream.write(f'<p class="duration">{item.duration_s:.3f}s</p>\n')
+            if item.status == "skip" and item.skip_reason:
+                stream.write(f'<p class="skip-reason">{escape(item.skip_reason)}</p>\n')
             if item.status == "fail":
                 messages = [
                     f"{assertion.name}: {assertion.message}"
@@ -323,6 +330,11 @@ def render_markdown(result: RunResult, *, stream: TextIO | None = None) -> None:
                     stream.write(f"- {_md_escape(item.error)}\n")
                 if item.output is not None:
                     stream.write(f"\n```text\n{_md_fence_body(item.output)}\n```\n")
+            elif item.status == "skip" and item.skip_reason:
+                stream.write(
+                    f"\n### {_md_escape(item.case)} (SKIP)\n\n"
+                    f"{_md_escape(item.skip_reason)}\n"
+                )
 
 
 def render(result: RunResult, reporter: str, *, stream: TextIO | None = None, verbose: bool = False, quiet: bool = False) -> None:

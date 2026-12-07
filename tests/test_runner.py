@@ -1,6 +1,7 @@
 import threading
-import pytest
 from pathlib import Path
+
+import pytest
 
 from prompttest.loader import load_suite
 from prompttest.providers.mock import MockProvider
@@ -36,18 +37,23 @@ cases:
     expect:
       - equals: bug
   - name: later
-    skip: true
+    skip: "waiting for the provider to recover"
     vars:
       text: "x"
+    expect:
+      - equals: nope
+  - name: always-skip
+    skip: true
     expect:
       - equals: nope
 """,
     )
     result = run_suites([load_suite(path)])
-    assert [item.status for item in result.results] == ["pass", "fail", "skip"]
+    assert [item.status for item in result.results] == ["pass", "fail", "skip", "skip"]
     assert result.passed == 1
     assert result.failed == 1
-    assert result.skipped == 1
+    assert result.skipped == 2
+    assert result.results[2].skip_reason == "waiting for the provider to recover"
     assert result.exit_code == 1
     assert result.results[1].output == "feature"
 

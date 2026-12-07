@@ -10,7 +10,13 @@ from prompttest.runner import CaseResult, RunResult
 def _mixed_result():
     return RunResult([
         CaseResult(suite="clean", case="passing-only", status="pass", path="x.yaml"),
-        CaseResult(suite="mixed", case="skipped-only", status="skip", path="x.yaml"),
+        CaseResult(
+            suite="mixed",
+            case="skipped-only",
+            status="skip",
+            path="x.yaml",
+            skip_reason="waiting for provider",
+        ),
         CaseResult(suite="mixed", case="bad-answer", status="fail", path="x.yaml",
                    assertions=[AssertionResult(name="equals", passed=False, message="answer differed")]),
         CaseResult(suite="mixed", case="bad-provider", status="error", path="x.yaml", error="provider unavailable"),
@@ -26,6 +32,13 @@ def test_quiet_pretty_keeps_failures_errors_and_summary():
     assert "FAIL  bad-answer" in text and "equals: answer differed" in text
     assert "ERROR  bad-provider" in text and "provider unavailable" in text
     assert "1 passed, 1 failed, 1 error, 1 skipped" in text
+
+
+@pytest.mark.parametrize("reporter", ["json", "junit", "html", "markdown"])
+def test_skip_reason_is_in_every_report(reporter):
+    stream = StringIO()
+    render(_mixed_result(), reporter, stream=stream)
+    assert "waiting for provider" in stream.getvalue()
 
 
 def test_quiet_all_passing_run_prints_only_summary():
