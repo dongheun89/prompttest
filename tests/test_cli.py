@@ -373,3 +373,66 @@ cases:
     assert payload["results"][0]["status"] == "fail"
     assert "Timed out after 0.05s" in payload["results"][0]["assertions"][0]["message"]
     assert payload["results"][1]["status"] == "pass"
+
+
+@pytest.fixture
+def tagged_suite(tmp_path):
+    path = tmp_path / "tests.yaml"
+    path.write_text(
+        """prompt: go
+provider:
+  name: mock
+  default_response: ok
+cases:
+  - name: both
+    tags: [smoke, json]
+    expect: [{equals: ok}]
+  - name: smoke-only
+    tags: [smoke]
+    expect: [{equals: ok}]
+  - name: untagged
+    expect: [{equals: ok}]
+""",
+        encoding="utf-8",
+    )
+    return path
+
+
+@pytest.mark.parametrize(
+    ("tags", "called", "skipped"),
+    [(["smoke"], ["both", "smoke-only"], 1), (["smoke", "json"], ["both"], 2)],
+)
+def test_run_tags(tagged_suite, capsys, monkeypatch, tags, called, skipped):
+    calls = []
+
+    def complete(self, prompt, case):
+        calls.append(case.name)
+        return "ok"
+
+    monkeypatch.setattr(MockProvider, "complete", complete)
+    args = ["run", str(tagged_suite), "--reporter", "json"]
+    for tag in tags:
+        args.extend(["--tag", tag])
+    assert main(args) == 0
+    assert calls == called
+    assert json.loads(capsys.readouterr().out)["summary"]["skipped"] == skipped
+
+
+def test_run_unknown_tag_does_not_build_provider(tagged_suite, capsys, monkeypatch):
+    def unexpected(*args, **kwargs):
+        pytest.fail("no provider should be initialized when no cases match")
+
+    monkeypatch.setattr("prompttest.runner.build_provider", unexpected)
+    assert main(["run", str(tagged_suite), "--tag", "missing"]) == 2
+    assert "No cases match tags: missing" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("tags", ["smoke", "[smoke, 2]", "[' ']", "null"])
+def test_lint_rejects_invalid_tags(tmp_path, capsys, tags):
+    path = tmp_path / "tests.yaml"
+    path.write_text(
+        f"prompt: go\ncases:\n  - name: one\n    tags: {tags}\n    expect: []\n",
+        encoding="utf-8",
+    )
+    assert main(["lint", str(path)]) == 2
+    assert "tags must be a list of non-empty strings" in capsys.readouterr().err

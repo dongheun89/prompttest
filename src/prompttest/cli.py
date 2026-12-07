@@ -108,6 +108,12 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="SECONDS",
         help="Default timeout in seconds for cases without their own timeout (default: no timeout)",
     )
+    run_cmd.add_argument(
+        "--tag",
+        action="append",
+        default=[],
+        help="Run cases with this tag (repeat to require all listed tags)",
+    )
     run_cmd.set_defaults(handler=_cmd_run)
 
     lint_cmd = sub.add_parser(
@@ -177,6 +183,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         provider_override=args.provider,
         model_override=args.model,
         fail_fast=args.fail_fast,
+        tags=args.tag,
         timeout=args.timeout,
     )
     render(result, args.reporter, verbose=args.verbose, quiet=args.quiet)

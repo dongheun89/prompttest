@@ -84,6 +84,14 @@ Message: {{message}}
 
 You can also put the template inline with `prompt: |` instead of `prompt_file`.
 
+Add an optional list such as `tags: [smoke, json]` to a case to group it
+without changing its name. Run `prompttest run examples --tag smoke` to
+select cases. Repeated options (for example, `--tag smoke --tag json`)
+require all listed tags. Matching is case-sensitive; other cases are
+reported as skipped without calling the provider. If nothing matches,
+the command reports an error and exits with code 2. Omit `--tag` to run
+without tag filtering.
+
 Each case can set `timeout: 2.5` to limit its model call in seconds. This
 overrides `prompttest run --timeout 30` for that case only; cases without a
 `timeout` use the CLI value, or no limit when neither is set. Values must be

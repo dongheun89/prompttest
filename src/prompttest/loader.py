@@ -352,6 +352,13 @@ def _load_cases(raw: Any, path: Path) -> list[Case]:
 
         timeout = _load_case_timeout(item["timeout"], loc) if "timeout" in item else None
 
+        raw_tags = item.get("tags", [])
+        if not isinstance(raw_tags, list) or any(
+            not isinstance(tag, str) or not tag.strip() for tag in raw_tags
+        ):
+            raise SuiteLoadError(f"{loc}: tags must be a list of non-empty strings")
+        tags = tuple(tag.strip() for tag in raw_tags)
+
         if "from" not in item:
             rows = [None]
         else:
@@ -419,6 +426,7 @@ def _load_cases(raw: Any, path: Path) -> list[Case]:
                     response=response,
                     skip=bool(item.get("skip", False)),
                     timeout=timeout,
+                    tags=tags,
                 )
             )
 

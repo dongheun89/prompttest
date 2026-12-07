@@ -27,6 +27,7 @@ class Case:
     response: str | None = None
     skip: bool = False
     timeout: float | None = None
+    tags: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
