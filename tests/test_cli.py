@@ -1,7 +1,10 @@
 import json
+import threading
+import pytest
 from pathlib import Path
 
 from prompttest.cli import main
+from prompttest.providers.mock import MockProvider
 
 
 def test_run_examples_passes():
@@ -276,3 +279,53 @@ cases:
     ]
     assert full_payload["summary"]["passed"] == 2
     assert full_payload["summary"]["failed"] == 1
+
+@pytest.mark.parametrize("bad_value", ["0", "-1", "-0.5", "nan", "inf", "abc"])
+def test_run_timeout_non_positive_is_usage_error(tmp_path: Path, capsys, bad_value: str):
+    with pytest.raises(SystemExit) as exc:
+        main(["run", str(tmp_path), "--timeout", bad_value])
+    assert exc.value.code == 2
+    assert "error:" in capsys.readouterr().err
+
+
+def test_run_timeout_cli_records_failure_and_continues(tmp_path: Path, capsys, monkeypatch):
+    (tmp_path / "prompttest.yaml").write_text(
+        """
+name: cli-timeout
+prompt: "x"
+provider:
+  name: mock
+  responses:
+    slow: "late"
+    fast: "ok"
+cases:
+  - name: slow
+    expect:
+      - equals: late
+  - name: fast
+    expect:
+      - equals: ok
+""",
+        encoding="utf-8",
+    )
+    release = threading.Event()
+    orig_complete = MockProvider.complete
+
+    def fake_complete(self, prompt: str, case):
+        if case.name == "slow":
+            release.wait(0.5)
+        return orig_complete(self, prompt, case)
+
+    monkeypatch.setattr(MockProvider, "complete", fake_complete)
+    try:
+        exit_code = main(["run", str(tmp_path), "--timeout", "0.05", "--reporter", "json"])
+    finally:
+        release.set()
+
+    assert exit_code == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["summary"]["failed"] == 1
+    assert payload["summary"]["passed"] == 1
+    assert payload["results"][0]["status"] == "fail"
+    assert "Timed out after 0.05s" in payload["results"][0]["assertions"][0]["message"]
+    assert payload["results"][1]["status"] == "pass"

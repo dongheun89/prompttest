@@ -1,6 +1,9 @@
+import threading
+import pytest
 from pathlib import Path
 
 from prompttest.loader import load_suite
+from prompttest.providers.mock import MockProvider
 from prompttest.runner import run_suites
 
 
@@ -182,3 +185,95 @@ cases:
     assert [item.case for item in result.results] == ["err-one"]
     assert result.errors == 1
     assert result.exit_code == 2
+
+def test_per_case_timeout_marks_case_failed_and_continues(tmp_path: Path, monkeypatch):
+    path = _write_suite(
+        tmp_path,
+        """
+name: timeout-demo
+prompt: "go"
+provider:
+  name: mock
+  responses:
+    slow: "too late"
+    fast: "ok"
+cases:
+  - name: slow
+    expect:
+      - equals: "too late"
+  - name: fast
+    expect:
+      - equals: "ok"
+""",
+    )
+    release = threading.Event()
+    orig_complete = MockProvider.complete
+
+    def fake_complete(self, prompt: str, case):
+        if case.name == "slow":
+            release.wait(0.5)
+        return orig_complete(self, prompt, case)
+
+    monkeypatch.setattr(MockProvider, "complete", fake_complete)
+    try:
+        result = run_suites([load_suite(path)], timeout=0.05)
+    finally:
+        release.set()
+
+    assert [item.status for item in result.results] == ["fail", "pass"]
+    assert result.failed == 1
+    assert result.passed == 1
+    assert result.exit_code == 1
+    assert result.results[0].assertions[0].name == "timeout"
+    assert "Timed out after 0.05s" in result.results[0].assertions[0].message
+    assert result.results[1].output == "ok"
+
+
+def test_default_waits_without_timeout(tmp_path: Path, monkeypatch):
+    path = _write_suite(
+        tmp_path,
+        """
+name: wait-demo
+prompt: "go"
+provider:
+  name: mock
+  responses:
+    delayed: "ok"
+cases:
+  - name: delayed
+    expect:
+      - equals: "ok"
+""",
+    )
+    orig_complete = MockProvider.complete
+
+    def fake_complete(self, prompt: str, case):
+        threading.Event().wait(0.05)
+        return orig_complete(self, prompt, case)
+
+    monkeypatch.setattr(MockProvider, "complete", fake_complete)
+    result = run_suites([load_suite(path)])
+    assert result.exit_code == 0
+    assert result.passed == 1
+    assert result.results[0].output == "ok"
+
+
+def test_timeout_non_positive_raises_value_error(tmp_path: Path):
+    path = _write_suite(
+        tmp_path,
+        """
+name: invalid-timeout
+prompt: "go"
+provider:
+  name: mock
+  default_response: "ok"
+cases:
+  - name: one
+    expect:
+      - equals: "ok"
+""",
+    )
+    suite = load_suite(path)
+    for bad in (0, -1.5, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="positive"):
+            run_suites([suite], timeout=bad)

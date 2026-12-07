@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -95,6 +96,13 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Stop after the first failing case",
     )
+    run_cmd.add_argument(
+        "--timeout",
+        type=_positive_float,
+        default=None,
+        metavar="SECONDS",
+        help="Per-case timeout in seconds (default: no timeout)",
+    )
     run_cmd.set_defaults(handler=_cmd_run)
 
     lint_cmd = sub.add_parser(
@@ -134,6 +142,16 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _positive_float(raw: str) -> float:
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid timeout value: {raw!r}") from exc
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError("timeout must be greater than 0")
+    return value
+
+
 def _add_path_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "paths",
@@ -154,6 +172,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         provider_override=args.provider,
         model_override=args.model,
         fail_fast=args.fail_fast,
+        timeout=args.timeout,
     )
     render(result, args.reporter, verbose=args.verbose)
     return result.exit_code
