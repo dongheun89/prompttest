@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from prompttest.assertions import AssertionResult, run_assertions
-from prompttest.errors import InterpolateError, ProviderError
+from prompttest.errors import InterpolateError, PromptTestError, ProviderError
 from prompttest.interpolate import interpolate
 from prompttest.model import Suite
 from prompttest.providers import Provider, build_provider
@@ -82,18 +82,32 @@ def run_suites(
     model_override: str | None = None,
     fail_fast: bool = False,
     timeout: float | None = None,
+    tags: list[str] | None = None,
 ) -> RunResult:
     """Run every case in *suites* and return a structured result."""
     if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
         raise ValueError("timeout must be a positive number")
+    required = set(tags or ())
+    if required and not any(
+        required.issubset(case.tags) for suite in suites for case in suite.cases
+    ):
+        raise PromptTestError(f"No cases match tags: {', '.join(sorted(required))}")
+
     results: list[CaseResult] = []
     for suite in suites:
-        provider = build_provider(
-            suite.provider,
-            override=provider_override,
-            model_override=model_override,
-        )
+        provider = None
+        if not required:
+            provider = build_provider(
+                suite.provider, override=provider_override, model_override=model_override
+            )
         for case in suite.cases:
+            if not required.issubset(case.tags):
+                results.append(CaseResult(suite.name, case.name, "skip", str(suite.path)))
+                continue
+            if provider is None:
+                provider = build_provider(
+                    suite.provider, override=provider_override, model_override=model_override
+                )
             case_timeout = case.timeout if case.timeout is not None else timeout
             case_result = _run_case(suite, case, provider, timeout=case_timeout)
             results.append(case_result)

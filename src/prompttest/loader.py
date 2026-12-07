@@ -361,6 +361,13 @@ def _load_cases(raw: Any, path: Path) -> list[Case]:
         else:
             raise SuiteLoadError(f"{loc}: skip must be a boolean or a non-empty string reason")
 
+        raw_tags = item.get("tags", [])
+        if not isinstance(raw_tags, list) or any(
+            not isinstance(tag, str) or not tag.strip() for tag in raw_tags
+        ):
+            raise SuiteLoadError(f"{loc}: tags must be a list of non-empty strings")
+        tags = tuple(tag.strip() for tag in raw_tags)
+
         if "from" not in item:
             rows = [None]
         else:
@@ -429,6 +436,7 @@ def _load_cases(raw: Any, path: Path) -> list[Case]:
                     skip=skip,
                     skip_reason=skip_reason,
                     timeout=timeout,
+                    tags=tags,
                 )
             )
 
