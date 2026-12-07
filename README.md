@@ -172,6 +172,29 @@ Each item in `expect` is a mapping of assertion name to value. You can put sever
 | `one_of` | the stripped output is exactly one of the listed strings |
 | `is_json` | the output (or a fenced `json` code block) is valid JSON |
 | `json_has` | the output is a JSON object and contains the given key/value pairs |
+| `json_schema` | JSON output matches the supported schema subset: `type`, `required`, nested `properties`, and `enum` |
+
+`json_schema` takes a schema object or a JSON string containing one:
+
+```yaml
+expect:
+  - json_schema:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [ok, error]}
+```
+
+Output may be plain JSON or a fenced `json` block. Supported types are `object`,
+`array`, `string`, `integer`, `number`, `boolean` and `null`; a list of type names
+allows alternatives. Properties are optional unless named in `required`, and
+additional object keys are allowed. Nested property schemas use the same subset.
+Enums compare JSON values (so `true` is not `1`). This is not a full JSON Schema
+draft implementation: other validation keywords, such as `items`, `$ref` and
+`additionalProperties`, fail with an unsupported-keyword message. `$schema`,
+`$comment`, `title` and `description` are accepted as annotations; they do not
+select a dialect or add validation. Invalid output/schema fails the assertion
+with a diagnostic, rather than erroring the case. No dependency is added.
 
 ## Commands
 

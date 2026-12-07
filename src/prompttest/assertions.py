@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 _FENCED_JSON = re.compile(
     r"^```(?:json)?\s*\n(.*)\n```\s*$",
@@ -391,6 +392,99 @@ def _json_has(output: str, value: Any) -> AssertionResult:
     return AssertionResult("json_has", True, "JSON object had the expected values")
 
 
+def _json_schema_type(value: Any, kind: str) -> bool:
+    if kind == "integer":
+        return type(value) is int or (type(value) is float and value.is_integer())
+    if kind == "number":
+        return type(value) in (int, float)
+    return isinstance(value, {"object": dict, "array": list, "string": str,
+                              "boolean": bool, "null": type(None)}[kind])
+
+
+def _json_equal(left: Any, right: Any) -> bool:
+    if type(left) in (int, float) and type(right) in (int, float):
+        return left == right
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(_json_equal(left[k], right[k]) for k in left)
+    if isinstance(left, list):
+        return len(left) == len(right) and all(_json_equal(a, b) for a, b in zip(left, right))
+    return left == right
+
+
+def _check_schema(schema: Any, path: str = "$") -> None:
+    if not isinstance(schema, dict):
+        raise TypeError(f"{path}: expected a schema object")
+    supported = {"type", "required", "properties", "enum", "$schema", "$comment", "title", "description"}
+    unknown = schema.keys() - supported
+    if unknown:
+        raise ValueError(f"{path}: unsupported keyword(s): {', '.join(map(str, unknown))}")
+    if "type" in schema:
+        kinds = schema["type"]
+        kinds = kinds if isinstance(kinds, list) else [kinds]
+        known = {"object", "array", "string", "integer", "number", "boolean", "null"}
+        if not kinds or any(not isinstance(kind, str) or kind not in known for kind in kinds):
+            raise ValueError(f"{path}: type must name supported JSON types")
+    if "required" in schema:
+        required = schema["required"]
+        if not isinstance(required, list) or any(not isinstance(key, str) for key in required):
+            raise ValueError(f"{path}: required must be a list of strings")
+    if "properties" in schema:
+        properties = schema["properties"]
+        if not isinstance(properties, dict) or any(not isinstance(key, str) for key in properties):
+            raise ValueError(f"{path}: properties must map string names to schema objects")
+        for key, child in properties.items():
+            _check_schema(child, f"{path}.{key}")
+    if "enum" in schema:
+        if not isinstance(schema["enum"], list) or not schema["enum"]:
+            raise ValueError(f"{path}: enum must be a non-empty list")
+        json.dumps(schema["enum"], allow_nan=False)
+
+
+def _schema_mismatch(value: Any, schema: dict[str, Any], path: str = "$") -> str | None:
+    if "type" in schema:
+        kinds = schema["type"]
+        kinds = kinds if isinstance(kinds, list) else [kinds]
+        if not any(_json_schema_type(value, kind) for kind in kinds):
+            return f"{path}: expected type {' or '.join(kinds)}"
+    if "enum" in schema and not any(_json_equal(value, option) for option in schema["enum"]):
+        return f"{path}: value is not in enum"
+    if isinstance(value, dict):
+        missing = [key for key in schema.get("required", []) if key not in value]
+        if missing:
+            return f"{path}: missing required key(s): {', '.join(missing)}"
+        for key, child in schema.get("properties", {}).items():
+            if key in value:
+                error = _schema_mismatch(value[key], child, f"{path}.{key}")
+                if error:
+                    return error
+    return None
+
+
+def _refuse_json_constant(name: str) -> None:
+    raise ValueError(f"nonstandard JSON constant {name}")
+
+
+def _json_schema(output: str, value: Any) -> AssertionResult:
+    try:
+        schema = json.loads(value, parse_constant=_refuse_json_constant) if isinstance(value, str) else value
+        _check_schema(schema)
+    except (ValueError, TypeError, RecursionError) as exc:
+        return AssertionResult("json_schema", False, f"invalid schema: {exc}")
+    try:
+        if not isinstance(output, str):
+            raise TypeError("expected a string")
+        parsed = json.loads(_strip_json_candidate(output), parse_constant=_refuse_json_constant)
+    except (ValueError, TypeError, RecursionError) as exc:
+        return AssertionResult("json_schema", False, f"output is not valid JSON: {exc}")
+    try:
+        error = _schema_mismatch(parsed, schema)
+    except RecursionError:
+        return AssertionResult("json_schema", False, "JSON/schema nesting is too deep")
+    return AssertionResult("json_schema", error is None, error or "JSON matched the schema")
+
+
 _ASSERTIONS: dict[str, Callable[[str, Any], AssertionResult]] = {
     "contains": _contains,
     "not_contains": _not_contains,
@@ -410,6 +504,7 @@ _ASSERTIONS: dict[str, Callable[[str, Any], AssertionResult]] = {
     "one_of": _one_of,
     "is_json": _is_json,
     "json_has": _json_has,
+    "json_schema": _json_schema,
 }
 
 KNOWN_ASSERTIONS = frozenset(_ASSERTIONS)

@@ -1,7 +1,8 @@
 import json
 import threading
-import pytest
 from pathlib import Path
+
+import pytest
 
 from prompttest.cli import main
 from prompttest.providers.mock import MockProvider
@@ -373,3 +374,42 @@ cases:
     assert payload["results"][0]["status"] == "fail"
     assert "Timed out after 0.05s" in payload["results"][0]["assertions"][0]["message"]
     assert payload["results"][1]["status"] == "pass"
+
+
+def test_json_schema_runs_through_yaml_and_json_report(tmp_path, capsys):
+    path = tmp_path / 'prompttest.yaml'
+    path.write_text('''
+prompt: Return a status object.
+provider: mock
+cases:
+  - name: object-schema
+    response: '{"status":"ok"}'
+    expect:
+      - json_schema:
+          type: object
+          required: [status]
+          properties:
+            status: {type: string, enum: [ok, error]}
+  - name: string-schema
+    response: '{"status":"ok"}'
+    expect:
+      - json_schema: '{"type":"object","required":["status"]}'
+  - name: missing-required
+    response: '{}'
+    expect:
+      - json_schema: {type: object, required: [status]}
+  - name: invalid-output
+    response: nope
+    expect:
+      - json_schema: {type: object}
+''', encoding='utf-8')
+    assert main(['lint', str(path)]) == 0
+    capsys.readouterr()
+    assert main(['run', str(path), '--reporter', 'json']) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report['summary']['passed'] == 2
+    assert report['summary']['failed'] == 2
+    assert report['summary']['errors'] == 0
+    assert [row['status'] for row in report['results']] == ['pass', 'pass', 'fail', 'fail']
+    assert 'missing required' in report['results'][2]['assertions'][0]['message']
+    assert 'not valid JSON' in report['results'][3]['assertions'][0]['message']

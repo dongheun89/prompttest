@@ -106,3 +106,48 @@ def test_unknown_assertion_and_empty_expect():
 def test_multiple_assertions_in_one_item():
     results = run_assertions("bug", [{"contains": "bug", "max_chars": 3}])
     assert [item.passed for item in results] == [True, True]
+
+
+def test_json_schema_objects_and_strings():
+    import json
+
+    schema = {'type': 'object', 'required': ['status'], 'properties': {'status': {'type': 'string', 'enum': ['ok', 'error']}}}
+    for value in (schema, json.dumps(schema)):
+        _ok('json_schema', '{"status":"ok","extra":1}', value)
+        _ok('json_schema', '```json\n{"status":"ok"}\n```', value)
+        _fail('json_schema', '{}', value, 'missing required')
+        _fail('json_schema', '{"status":1}', value, '$.status')
+        _fail('json_schema', '{"status":"unknown"}', value, 'enum')
+    _ok('json_schema', 'null', {})
+
+
+def test_json_schema_types_and_nested_properties():
+    rows = [
+        ('{}', 'object', True), ('[]', 'array', True), ('"s"', 'string', True),
+        ('true', 'boolean', True), ('null', 'null', True), ('1.5', 'number', True),
+        ('1', 'integer', True), ('1.0', 'integer', True), ('true', 'integer', False),
+        ('false', 'number', False), ('1', 'boolean', False), ('1.5', 'integer', False),
+        ('[]', 'object', False), ('null', 'object', False),
+    ]
+    for output, kind, passed in rows:
+        result, = run_assertions(output, [{'json_schema': {'type': kind}}])
+        assert result.passed is passed, (output, kind, result.message)
+    schema = {'type': 'object', 'properties': {'user': {'type': 'object', 'required': ['id'], 'properties': {'id': {'type': 'integer'}}}}}
+    _ok('json_schema', '{"user":{"id":3}}', schema)
+    _fail('json_schema', '{"user":{}}', schema, '$.user')
+    _ok('json_schema', '{}', schema)  # Properties do not implicitly require keys.
+    _ok('json_schema', 'null', {'type': ['string', 'null']})
+
+
+def test_json_schema_enum_uses_json_equality_not_python_boolean_equality():
+    _fail('json_schema', 'true', {'enum': [1]}, 'enum')
+    _fail('json_schema', '{"a":[true]}', {'enum': [{'a': [1]}]}, 'enum')
+    _ok('json_schema', '1.0', {'enum': [1]})
+    _ok('json_schema', '{"a":[1.0]}', {'enum': [{'a': [1]}]})
+
+
+def test_json_schema_bad_output_and_schema_fail_without_raising():
+    for output in ('not json', '{"a":', 'NaN', '{"a":Infinity}', '[' * 2000):
+        _fail('json_schema', output, {}, 'output is not valid JSON')
+    for schema in (None, [], True, 'not json', '[]', {'type': 'unknown'}, {'type': []}, {'required': 'id'}, {'required': [1]}, {'properties': []}, {'properties': {'unused': {'type': 'unknown'}}}, {'enum': []}, {'enum': float('nan')}, {'items': {'type': 'string'}}):
+        _fail('json_schema', '{}', schema, 'invalid schema')
