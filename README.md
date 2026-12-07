@@ -241,6 +241,7 @@ Thanks to everyone who has contributed:
 - [@Akashsinghiiitb](https://github.com/Akashsinghiiitb) — JSONL and CSV data-driven test cases
 - [@s1reyash](https://github.com/s1reyash) — Markdown reporter and `prompttest list`
 - [@hedigrrr1](https://github.com/hedigrrr1) — `--fail-fast` and per-case `--timeout`
+- [@mangeshraut712](https://github.com/mangeshraut712) — per-case YAML `timeout` and `--quiet` pretty reports
 
 ## License
 
