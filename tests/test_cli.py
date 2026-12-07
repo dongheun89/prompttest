@@ -1,7 +1,8 @@
 import json
 import threading
-import pytest
 from pathlib import Path
+
+import pytest
 
 from prompttest.cli import main
 from prompttest.providers.mock import MockProvider
@@ -21,6 +22,30 @@ def test_quiet_examples_print_summary_only(capsys):
     lines = capsys.readouterr().out.strip().splitlines()
     assert len(lines) == 1
     assert lines[0].startswith("5 passed in ")
+
+
+def test_skip_reason_is_reported_without_failing_the_run(tmp_path, capsys):
+    path = tmp_path / "prompttest.yaml"
+    path.write_text(
+        """
+prompt: go
+provider:
+  name: mock
+  default_response: ok
+cases:
+  - name: healthy
+    expect: [{equals: ok}]
+  - name: waiting
+    skip: "provider is flaky"
+    expect: [{equals: never}]
+""",
+        encoding="utf-8",
+    )
+
+    assert main(["run", str(path)]) == 0
+    output = capsys.readouterr().out
+    assert "SKIP  waiting — provider is flaky" in output
+    assert "1 passed, 1 skipped" in output
 
 
 def test_cli_verbose_wins_over_quiet(capsys):

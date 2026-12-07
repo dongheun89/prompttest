@@ -27,6 +27,7 @@ class CaseResult:
     prompt: str | None = None
     assertions: list[AssertionResult] = field(default_factory=list)
     error: str | None = None
+    skip_reason: str | None = None
     duration_s: float = 0.0
 
 
@@ -140,6 +141,7 @@ def _run_case(
             case=case.name,
             status="skip",
             path=path,
+            skip_reason=case.skip_reason,
             duration_s=time.perf_counter() - started,
         )
 

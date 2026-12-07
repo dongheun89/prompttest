@@ -119,6 +119,20 @@ The mock provider looks up a reply in this order:
 
 If none of those is set, the case errors. That is deliberate: a silent fallback would hide a typo in the case name.
 
+### Skip a case
+
+Keep a case in the suite without calling the provider by setting `skip: true`. Add a short reason as a string to show why it is skipped:
+
+```yaml
+cases:
+  - name: flaky-provider-check
+    skip: "waiting for the provider issue to be fixed"
+    expect:
+      - equals: "ok"
+```
+
+Skipped cases appear as `SKIP` in reports and do not make an otherwise passing run fail.
+
 ### Call a real model
 
 ```yaml

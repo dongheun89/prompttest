@@ -35,6 +35,41 @@ cases:
     assert [case.timeout for case in load_suite(path).cases] == [None, 2.5, 2.5]
 
 
+def test_skip_accepts_boolean_and_reason(tmp_path: Path):
+    path = _write(
+        tmp_path / "prompttest.yaml",
+        """
+prompt: go
+cases:
+  - name: reason
+    skip: waiting for the provider
+    expect: []
+  - name: boolean
+    skip: true
+    expect: []
+  - name: disabled
+    skip: false
+    expect: []
+""",
+    )
+    cases = load_suite(path).cases
+    assert [(case.skip, case.skip_reason) for case in cases] == [
+        (True, "waiting for the provider"),
+        (True, None),
+        (False, None),
+    ]
+
+
+@pytest.mark.parametrize("value", ["''", "'   '", "null", "1", "[]"])
+def test_skip_rejects_empty_or_non_string_values(tmp_path: Path, value: str):
+    path = _write(
+        tmp_path / "prompttest.yaml",
+        f"prompt: go\ncases:\n  - name: one\n    skip: {value}\n    expect: []\n",
+    )
+    with pytest.raises(SuiteLoadError, match=r"cases\[0\].*skip.*boolean.*string reason"):
+        load_suite(path)
+
+
 def _write(path: Path, content: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")

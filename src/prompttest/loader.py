@@ -351,6 +351,15 @@ def _load_cases(raw: Any, path: Path) -> list[Case]:
             raise SuiteLoadError(f"{loc} must be a mapping")
 
         timeout = _load_case_timeout(item["timeout"], loc) if "timeout" in item else None
+        skip_value = item.get("skip", False)
+        if isinstance(skip_value, bool):
+            skip = skip_value
+            skip_reason = None
+        elif isinstance(skip_value, str) and skip_value.strip():
+            skip = True
+            skip_reason = skip_value.strip()
+        else:
+            raise SuiteLoadError(f"{loc}: skip must be a boolean or a non-empty string reason")
 
         if "from" not in item:
             rows = [None]
@@ -417,7 +426,8 @@ def _load_cases(raw: Any, path: Path) -> list[Case]:
                     vars=variables,
                     expect=interpolated_expect,
                     response=response,
-                    skip=bool(item.get("skip", False)),
+                    skip=skip,
+                    skip_reason=skip_reason,
                     timeout=timeout,
                 )
             )
